@@ -95,9 +95,11 @@ fi
 pr="${1:-}"
 is_mine=false
 if [[ -z "$pr" ]]; then
-  review_header="★ your review is requested · enter: check out and open · tab: your PRs · esc: cancel"
-  mine_header="review · draft/ready · checks · merge state · enter: open · tab: PRs to review · esc: cancel"
+  review_header="★ your review is requested · j/k: move · enter: check out and open · tab: your PRs · /: search · q: cancel"
+  mine_header="review · draft/ready · checks · merge state · j/k: move · enter: open · tab: PRs to review · /: search · q: cancel"
   # The prompt doubles as the state tab flips: fzf has no variable of its own.
+  # The list starts as a plain list (--disabled): j, k and q are keys, not
+  # search text, until / turns the search on and gives them back to typing.
   switch_list="if [[ \$FZF_PROMPT == 'to review> ' ]]; then
       echo \"reload($0 --list mine)+change-prompt(mine> )+change-header($mine_header)\"
     else
@@ -106,6 +108,8 @@ if [[ -z "$pr" ]]; then
   picked_line="$(list_open_prs | fzf --no-sort --reverse \
     --prompt 'to review> ' --header "$review_header" \
     --bind "tab:transform:$switch_list" \
+    --disabled --bind 'j:down,k:up,q:abort' \
+    --bind '/:enable-search+unbind(j,k,q,/)' \
     --preview 'gh pr view {1}' --preview-window 'right,55%,wrap')" || true
   pr="$(awk '{print $1}' <<<"$picked_line")"
   [[ -z "$pr" ]] && exit 0
@@ -145,6 +149,9 @@ if [[ -S "$socket" ]] &&
     tmux select-window -t "$pane"
     tmux select-pane -Z -t "$pane"
   fi
+elif [[ "$(pwd -P)/" == "$review_worktree/"* && -t 1 ]]; then
+  # Already in a shell in the review worktree: this pane becomes the review.
+  exec nvim "+Octo pr edit $number"
 elif [[ -n "${TMUX:-}" ]]; then
   tmux new-window -n review -c "$review_worktree" "nvim '+Octo pr edit $number'"
 else
