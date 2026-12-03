@@ -147,10 +147,18 @@ if command -v lazygit >/dev/null 2>&1; then
 fi
 
 if command -v hunk >/dev/null 2>&1; then
+  # hunk's `e` opens $EDITOR, and passes the line (+LINE) only to a program
+  # named nvim/vim/vi. This `nvim` is a symlink to nvo (see install), so `e`
+  # lands in the worktree's warm nvim at the right line.
+  hunk() { EDITOR="$HOME/.local/share/nvo/nvim" command hunk "$@"; }
   alias h='hunk'
 fi
 
 alias c='clear'
+
+# An alias, not a `pr` binary: /usr/bin/pr is the coreutils paginator, which
+# scripts (and `diff -l`) still call by name.
+alias pr='pr-review'
 
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -167,3 +175,20 @@ export PATH="$HOME/development/flutter-bin:$HOME/development/flutter/bin:$PATH"
 export PATH="$PATH:$HOME/.pub-cache/bin"
 # CocoaPods needs a UTF-8 locale
 export LANG=en_US.UTF-8
+
+# wt: pick a worktree of the repo you're in with fzf and cd to its root.
+#   wt          pick from the list (the preview shows its recent commits)
+#   wt <text>   start filtered; jumps straight there when only one worktree matches
+wt() {
+  local worktrees selected
+  worktrees=$(git worktree list 2>/dev/null) || {
+    echo "wt: not in a git repository" >&2
+    return 1
+  }
+  selected=$(print -r -- "$worktrees" | fzf --height=40% --reverse --select-1 --exit-0 \
+    --query="$*" --preview 'git -C {1} log --oneline --color=always -15') || return
+  cd "${selected%% *}"
+}
+
+# shield-dev runs overmind on this socket, so overmind commands work from any folder.
+export OVERMIND_SOCKET=/tmp/shield-dev-overmind.sock

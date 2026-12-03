@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Open a file in the warm nvim of its git worktree, so hunk and lazygit never
+# cold-start Roslyn. Falls back to a fresh nvim when that worktree has none.
+#
+#   nvo [+LINE] FILE    nvo FILE[:LINE]
+#   nvo --socket DIR    print the socket path of DIR's worktree (for pr-review)
+#
+# The socket path must match socket_for() in
+# config/nvim/lua/config/worktree_server.lua.
+set -euo pipefail
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi
+}
+
+socket_for() {
+  local dir="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
+  dir="${dir%/}"
+  printf '%s/nvim-wt-%s.sock' "$dir" "$(printf '%s' "$1" | sha256 | cut -c1-12)"
+}
+
+if [[ "${1:-}" == "--socket" ]]; then
+  root="$(git -C "${2:?usage: nvo --socket DIR}" rev-parse --show-toplevel)"
+  socket_for "$root"
+  echo
+  exit 0
+fi
+
+line=""
+if [[ "${1:-}" == +* ]]; then
+  line="${1#+}"
+  shift
+fi
+[[ "${1:-}" == "--" ]] && shift
+if [[ $# -ne 1 ]]; then
+  exec nvim ${line:++"$line"} "$@"
+fi
+
+file="$1"
+if [[ -z "$line" && ! -e "$file" && "$file" =~ ^(.*):([0-9]+)$ ]]; then
+  file="${BASH_REMATCH[1]}"
+  line="${BASH_REMATCH[2]}"
+fi
+
+file_dir="$(cd "$(dirname "$file")" 2>/dev/null && pwd -P)" || exec nvim ${line:++"$line"} -- "$file"
+abs="$file_dir/$(basename "$file")"
+
+# Inside an nvim terminal (Snacks lazygit, :terminal) that nvim is the editor.
+socket="${NVIM:-}"
+if [[ -z "$socket" ]]; then
+  root="$(git -C "$file_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+  [[ -n "$root" ]] && socket="$(socket_for "$root")"
+fi
+
+if [[ -n "$socket" && -S "$socket" ]]; then
+  # Vimscript single-quoted strings only treat '' specially.
+  quoted="'${abs//\'/\'\'}'"
+  # --headless: on a tty the client otherwise starts a TUI and its escape
+  # codes end up in $pane.
+  if pane="$(nvim --headless --server "$socket" --remote-expr \
+    "v:lua.require'config.worktree_server'.open($quoted, ${line:-0})" 2>/dev/null)"; then
+    if [[ -n "$pane" && -n "${TMUX:-}" && -z "${NVIM:-}" ]]; then
+      tmux switch-client -t "$pane" 2>/dev/null || true
+      tmux select-window -t "$pane" 2>/dev/null || true
+      # -Z: a zoomed window stays zoomed, now on nvim (see tmux.conf).
+      tmux select-pane -Z -t "$pane" 2>/dev/null || true
+    fi
+    exit 0
+  fi
+fi
+
+exec nvim ${line:++"$line"} -- "$file"

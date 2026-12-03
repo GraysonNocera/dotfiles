@@ -2,7 +2,7 @@
   "extras": [
     "lazyvim.plugins.extras.dap.core",
     "lazyvim.plugins.extras.lang.terraform",
-    "lazyvim.plugins.extras.util.gh"
+    "lazyvim.plugins.extras.util.octo"
   ],
   "install_version": 8,
   "news": {

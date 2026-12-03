@@ -19,6 +19,11 @@ LINKS=(
   "config/git/stack.sh:$HOME/.config/git/stack.sh"
   "config/lazygit/config.yml:$HOME/.config/lazygit/config.yml"
   "config/hunk/config.toml:$HOME/.config/hunk/config.toml"
+  "bin/nvo:$HOME/.local/bin/nvo"
+  # hunk passes +LINE only to an editor named nvim/vim/vi; zshrc points hunk here.
+  "bin/nvo:$HOME/.local/share/nvo/nvim"
+  "bin/pr-review:$HOME/.local/bin/pr-review"
+  "claude/CLAUDE.md:$HOME/.claude/CLAUDE.md"
 )
 
 # On macOS lazygit ignores ~/.config unless XDG_CONFIG_HOME is set.

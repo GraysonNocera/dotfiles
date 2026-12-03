@@ -4,6 +4,14 @@ gui:
   screenMode: normal
 git:
   autoFetch: false
+# `e` opens the file in the worktree's warm nvim (dotfiles/bin/nvo). Inside
+# nvim's Snacks lazygit, nvo opens it in that nvim and hides the float. Waiting
+# edits still get a blocking nvim of their own.
+os:
+  edit: "nvo {{filename}}"
+  editAtLine: "nvo +{{line}} {{filename}}"
+  editAtLineAndWait: "nvim +{{line}} {{filename}}"
+  editInTerminal: true
 customCommands:
   - key: "<c-r>"
     context: "localBranches"

@@ -18,6 +18,15 @@ opt.termguicolors = true
 -- repo top; use the scoped maps in keymaps.lua to dip into a subtree.
 vim.g.root_spec = { "cwd" }
 
+-- Listen on this worktree's socket so `nvo` reuses this instance. UIEnter
+-- rather than now, so headless and embedded nvims never claim it.
+vim.api.nvim_create_autocmd("UIEnter", {
+  once = true,
+  callback = function()
+    require("config.worktree_server").start()
+  end,
+})
+
 -- Treat Hugo layouts as Go templates rather than plain HTML. Loaded from here
 -- because `config.options` runs before any buffer is read, so the filetype
 -- pattern and its FileType autocmd are in place for the first file opened.

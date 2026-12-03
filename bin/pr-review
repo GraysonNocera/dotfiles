@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Check out a teammate's PR in this repo's review worktree and open it in that
+# worktree's warm nvim, ready for `:Octo review`.
+#
+#   pr-review <number|url>      (run anywhere inside the repo)
+#   pr-review                   pick from the open PRs (fzf), yours left out;
+#                               tab switches to your own PRs and back
+#   pr-review --list review|mine  print one of those two lists (fzf's reload)
+#   pr-review --pick-only FILE  pick and check out, write the PR number to FILE
+#                               and open nothing: nvim's in-place PR list
+#                               (lua/config/review_keys.lua) opens it itself
+#   pr-review --worktree        print the review worktree's path
+#
+# One review worktree is reused for every PR, so its nvim keeps Roslyn and the
+# solution loaded between reviews. It is <repo>-worktrees/review when that
+# folder exists (SSHMan's layout), else a <repo>-review sibling. The PR goes on
+# a local `review/<number>` branch that tracks the PR's head: octo's
+# use_local_fs needs a tracking branch, and a name of its own never collides
+# with the PR branch being checked out in another worktree.
+set -euo pipefail
+
+# One line per open PR by someone else: number, ★ when your review is
+# requested, author, review decision, draft, title. Requested ones first.
+list_open_prs() {
+  local me
+  me="$(gh api user -q .login)"
+  gh pr list --state open --limit 200 \
+    --json number,title,author,isDraft,reviewDecision,reviewRequests |
+    jq -r --arg me "$me" '
+      map(select(.author.login != $me)
+        | .is_requested = ([.reviewRequests[]?.login] | index($me) != null))
+      | sort_by(if .is_requested then 0 else 1 end, -.number)
+      | .[]
+      | [(.number | tostring), (if .is_requested then "★" else "·" end), .author.login,
+         (if (.reviewDecision // "") == "" then "-" else .reviewDecision end),
+         (if .isDraft then "draft" else "-" end), .title]
+      | @tsv' |
+    column -t -s $'\t'
+}
+
+# One line per open PR of yours: number, ◆ (how the picker knows the line is
+# one of yours), review decision, draft or ready, checks, whether GitHub would
+# merge it now, title. Yours are opened without a checkout: you don't review
+# them, and their branches live in your other worktrees.
+MINE_MARKER="◆"
+list_my_prs() {
+  gh pr list --state open --author @me --limit 200 \
+    --json number,title,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup |
+    jq -r --arg marker "$MINE_MARKER" '
+      sort_by(-.number)
+      | .[]
+      | ([.statusCheckRollup[]? | (.conclusion // .state // "")]) as $outcomes
+      | ([$outcomes[] | select(. == "FAILURE" or . == "ERROR" or . == "TIMED_OUT" or . == "CANCELLED"
+           or . == "ACTION_REQUIRED" or . == "STARTUP_FAILURE")] | length) as $failed_count
+      | ([$outcomes[] | select(. == "" or . == "PENDING" or . == "EXPECTED")] | length) as $running_count
+      | [(.number | tostring), $marker,
+         (if (.reviewDecision // "") == "" then "NO_REVIEW" else .reviewDecision end),
+         (if .isDraft then "draft" else "ready" end),
+         (if $failed_count > 0 then "\($failed_count) failing"
+          elif $running_count > 0 then "\($running_count) running"
+          elif ($outcomes | length) == 0 then "no checks"
+          else "checks ok" end),
+         (.mergeStateStatus | ascii_downcase), .title]
+      | @tsv' |
+    column -t -s $'\t'
+}
+
+if [[ "${1:-}" == "--list" ]]; then
+  case "${2:-}" in
+    review) list_open_prs ;;
+    mine) list_my_prs ;;
+    *) echo "usage: pr-review --list review|mine" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
+
+main="$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/.." && pwd -P)"
+if [[ -d "$main-worktrees" ]]; then
+  review_worktree="$main-worktrees/review"
+else
+  review_worktree="$main-review"
+fi
+
+if [[ "${1:-}" == "--worktree" ]]; then
+  echo "$review_worktree"
+  exit 0
+fi
+
+picked_number_file=""
+if [[ "${1:-}" == "--pick-only" ]]; then
+  picked_number_file="${2:?usage: pr-review --pick-only FILE}"
+  shift 2
+fi
+
+pr="${1:-}"
+is_mine=false
+if [[ -z "$pr" ]]; then
+  review_header="★ your review is requested · enter: check out and open · tab: your PRs · esc: cancel"
+  mine_header="review · draft/ready · checks · merge state · enter: open · tab: PRs to review · esc: cancel"
+  # The prompt doubles as the state tab flips: fzf has no variable of its own.
+  switch_list="if [[ \$FZF_PROMPT == 'to review> ' ]]; then
+      echo \"reload($0 --list mine)+change-prompt(mine> )+change-header($mine_header)\"
+    else
+      echo \"reload($0 --list review)+change-prompt(to review> )+change-header($review_header)\"
+    fi"
+  picked_line="$(list_open_prs | fzf --no-sort --reverse \
+    --prompt 'to review> ' --header "$review_header" \
+    --bind "tab:transform:$switch_list" \
+    --preview 'gh pr view {1}' --preview-window 'right,55%,wrap')" || true
+  pr="$(awk '{print $1}' <<<"$picked_line")"
+  [[ -z "$pr" ]] && exit 0
+  [[ "$(awk '{print $2}' <<<"$picked_line")" == "$MINE_MARKER" ]] && is_mine=true
+fi
+
+number="$(gh pr view "$pr" --json number -q .number)"
+
+if [[ ! -d "$review_worktree" ]]; then
+  echo "Creating the review worktree at $review_worktree"
+  git -C "$main" worktree add --detach "$review_worktree"
+fi
+
+if [[ "$is_mine" == false ]]; then
+  uncommitted_changes="$(git -C "$review_worktree" status --porcelain --untracked-files=no)"
+  if [[ -n "$uncommitted_changes" ]]; then
+    echo "The review worktree has uncommitted changes; commit or discard them first:" >&2
+    echo "$uncommitted_changes" >&2
+    exit 1
+  fi
+
+  # --force resets review/<number> to the PR's latest head when it already exists.
+  (cd "$review_worktree" && gh pr checkout "$number" --branch "review/$number" --force)
+fi
+
+if [[ -n "$picked_number_file" ]]; then
+  printf '%s' "$number" >"$picked_number_file"
+  exit 0
+fi
+
+socket="$(nvo --socket "$review_worktree")"
+if [[ -S "$socket" ]] &&
+  pane="$(nvim --headless --server "$socket" --remote-expr '$TMUX_PANE' 2>/dev/null)"; then
+  nvim --headless --server "$socket" --remote-send "<C-\\><C-N>:Octo pr edit $number<CR>"
+  if [[ -n "$pane" && -n "${TMUX:-}" ]]; then
+    tmux switch-client -t "$pane" 2>/dev/null || true
+    tmux select-window -t "$pane"
+    tmux select-pane -Z -t "$pane"
+  fi
+elif [[ -n "${TMUX:-}" ]]; then
+  tmux new-window -n review -c "$review_worktree" "nvim '+Octo pr edit $number'"
+else
+  cd "$review_worktree"
+  exec nvim "+Octo pr edit $number"
+fi
