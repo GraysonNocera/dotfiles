@@ -8,7 +8,10 @@ export DYLD_FRAMEWORK_PATH=/System/Library/Frameworks
 # dotnet moved to homebrew; apphosts (global tools like csharp-ls, EasyDotnet)
 # need this to find the runtime since /etc/dotnet still points at the old
 # /usr/local/share/dotnet install location
-export DOTNET_ROOT="/opt/homebrew/opt/dotnet/libexec"
+# Pinned to the keg-only dotnet@10: SSHMan's global.json wants SDK 10.0.x
+# (rollForward latestMinor) and the unversioned `dotnet` formula is now 11.
+export DOTNET_ROOT="/opt/homebrew/opt/dotnet@10/libexec"
+export PATH="/opt/homebrew/opt/dotnet@10/bin:$PATH"
 
 export PATH=$PATH:/opt/homebrew
 export PATH=$PATH:$HOME/Library/Python/3.9/bin

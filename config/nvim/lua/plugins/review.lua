@@ -25,7 +25,13 @@ return {
       -- file panel itself `f` was Vim's find-char (flash). codediff maps its
       -- toggle on every buffer of the tab, file panel included, and this also
       -- frees <leader>b, which it took from LazyVim's buffer menu.
-      opts = { keymaps = { view = { toggle_explorer = "f" } } },
+      -- line_stats: +added -removed per file in the file panel, and totals on
+      -- each group heading. Untracked files count too, since that is where
+      -- Claude's new files sit until they are staged.
+      opts = {
+        keymaps = { view = { toggle_explorer = "f" } },
+        explorer = { line_stats = { enabled = true, count_untracked = true } },
+      },
     },
     "MunifTanjim/nui.nvim",
   },
@@ -55,6 +61,7 @@ return {
     { "<leader>rR", review_key("refresh"), desc = "Review: reload buffers and refresh" },
     { "<leader>rt", review_key("set_thread_resolved", true), desc = "Review: resolve PR thread" },
     { "<leader>rT", review_key("set_thread_resolved", false), desc = "Review: unresolve PR thread" },
+    { "<leader>rA", review_key("approve_pr"), desc = "PR: approve from its page" },
     { "<leader>rm", review_key("merge_pr"), desc = "PR: merge (asks how)" },
     { "<leader>rD", review_key("toggle_pr_draft"), desc = "PR: draft <-> ready for review" },
     { "<leader>rx", review_key("finish"), desc = "Review: export comments / submit PR review" },

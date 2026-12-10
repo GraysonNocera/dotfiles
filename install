@@ -23,7 +23,10 @@ LINKS=(
   # hunk passes +LINE only to an editor named nvim/vim/vi; zshrc points hunk here.
   "bin/nvo:$HOME/.local/share/nvo/nvim"
   "bin/pr-review:$HOME/.local/bin/pr-review"
+  "bin/shield-dev:$HOME/.local/bin/shield-dev"
+  "config/shield-dev/Procfile:$HOME/.config/shield-dev/Procfile"
   "claude/CLAUDE.md:$HOME/.claude/CLAUDE.md"
+  "claude/tmux-claude-state.sh:$HOME/.claude/hooks/tmux-claude-state.sh"
 )
 
 # On macOS lazygit ignores ~/.config unless XDG_CONFIG_HOME is set.

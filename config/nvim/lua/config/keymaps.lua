@@ -109,12 +109,12 @@ map.set("n", "<leader>ls", "<cmd>lsp enable<cr>", { desc = "LSP: Start" })
 map.set("n", "<leader>lx", "<cmd>lsp disable<cr>", { desc = "LSP: Stop" })
 
 map.set("n", "<leader>nn", function()
-  require("telescope").extensions.notify.notify()
+  Snacks.notifier.show_history()
 end, { desc = "Show Notifications" })
 
 map.set("n", "<leader>nc", function()
-  require("notify").clear_history()
-end, { desc = "Clear Notification History " })
+  Snacks.notifier.hide()
+end, { desc = "Dismiss Notifications" })
 
 -- Telescope weirdness
 -- map.set("n", "<leader>ff", function()

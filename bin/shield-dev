@@ -1,0 +1,55 @@
+#!/bin/zsh
+# Runs Shield's services from the SSHMan worktree you are in, with overmind: EZCA, Shield and
+# EZRADIUS, plus any others you name. Each process builds its own server first (so a restart rebuilds too); a
+# lock makes the builds take turns, since two at once would race on the shared projects' obj
+# folders. It uses $OVERMIND_SOCKET (set in ~/.zshrc), so plain `overmind restart shield` works
+# from any folder.
+#   shield-dev                          EZCA (:5001), Shield (:5008) and EZRADIUS (:5003)
+#   shield-dev radiuscentral            plus EZRADIUS Central (:5005)
+#   shield-dev keytoscentral            plus Keytos Central (:5010)
+#   shield-dev all                      all five
+#   shield-dev build [names]            build them, one after the other, without running
+#   shield-dev -D [names]               as a daemon (other flags are passed to overmind start)
+set -e
+procfile="$HOME/.config/shield-dev/Procfile"
+overmindSocket="${OVERMIND_SOCKET:-/tmp/shield-dev-overmind.sock}"
+allServices=(ezca shield ezradius radiuscentral keytoscentral)
+selectedServices=(ezca shield ezradius)
+isBuildOnly=false
+overmindArguments=()
+for argument in "$@"; do
+  case "$argument" in
+    build) isBuildOnly=true ;;
+    all) selectedServices=("${allServices[@]}") ;;
+    -*) overmindArguments+=("$argument") ;;
+    *)
+      if (( ! ${allServices[(Ie)$argument]} )); then
+        echo "shield-dev: unknown service '$argument' (known: ${allServices[*]}, all)" >&2
+        exit 1
+      fi
+      if (( ! ${selectedServices[(Ie)$argument]} )); then
+        selectedServices+=("$argument")
+      fi
+      ;;
+  esac
+done
+worktreeRoot=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "shield-dev: run it from inside an SSHMan worktree" >&2
+  exit 1
+}
+sshManWeb="$worktreeRoot/SSHManWeb"
+if [[ ! -d "$sshManWeb/Shield/Server" ]]; then
+  echo "shield-dev: $worktreeRoot is not an SSHMan worktree" >&2
+  exit 1
+fi
+cd "$sshManWeb"
+if $isBuildOnly; then
+  for service in "${selectedServices[@]}"; do
+    buildCommand=$(sed -n "s/^$service: lockf -k [^ ]* \(dotnet build [^&]*\) &&.*/\1/p" "$procfile")
+    echo "shield-dev: $buildCommand"
+    eval "$buildCommand"
+  done
+  exit 0
+fi
+exec overmind start -f "$procfile" -d "$sshManWeb" -s "$overmindSocket" \
+  -l "${(j:,:)selectedServices}" "${overmindArguments[@]}"

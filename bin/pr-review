@@ -10,6 +10,8 @@
 #                               and open nothing: nvim's in-place PR list
 #                               (lua/config/review_keys.lua) opens it itself
 #   pr-review --worktree        print the review worktree's path
+#   pr-review --prune [--dry-run]  delete the review/<number> branches whose PR
+#                               is merged or closed (also done on every run)
 #
 # One review worktree is reused for every PR, so its nvim keeps Roslyn and the
 # solution loaded between reviews. It is <repo>-worktrees/review when that
@@ -86,6 +88,34 @@ if [[ "${1:-}" == "--worktree" ]]; then
   exit 0
 fi
 
+# Every review leaves a local review/<number> branch behind. Delete the ones
+# whose PR is no longer open (merged or closed), except the one checked out.
+# They are only copies of PR heads, so nothing is lost: -D because a squash
+# merge never looks merged to git.
+delete_finished_review_branches() {
+  local open_numbers current_branch branch number
+  open_numbers="$(gh pr list --state open --limit 1000 --json number -q '.[].number')" || return 0
+  [[ -d "$review_worktree" ]] || return 0
+  current_branch="$(git -C "$review_worktree" branch --show-current)"
+  while read -r branch; do
+    number="${branch#review/}"
+    [[ "$number" =~ ^[0-9]+$ && "$branch" != "$current_branch" ]] || continue
+    if ! grep -qx "$number" <<<"$open_numbers"; then
+      if [[ "${1:-}" == "--dry-run" ]]; then
+        echo "would delete $branch"
+      else
+        git -C "$review_worktree" branch -D "$branch" >/dev/null 2>&1 && echo "Deleted $branch (PR no longer open)"
+      fi
+    fi
+  done < <(git -C "$review_worktree" for-each-ref --format='%(refname:short)' 'refs/heads/review/')
+  return 0
+}
+
+if [[ "${1:-}" == "--prune" ]]; then
+  delete_finished_review_branches "${2:-}"
+  exit 0
+fi
+
 picked_number_file=""
 if [[ "${1:-}" == "--pick-only" ]]; then
   picked_number_file="${2:?usage: pr-review --pick-only FILE}"
@@ -135,6 +165,8 @@ if [[ "$is_mine" == false ]]; then
   (cd "$review_worktree" && gh pr checkout "$number" --branch "review/$number" --force)
 fi
 
+delete_finished_review_branches
+
 if [[ -n "$picked_number_file" ]]; then
   printf '%s' "$number" >"$picked_number_file"
   exit 0
@@ -148,6 +180,20 @@ if [[ -S "$socket" ]] &&
     tmux switch-client -t "$pane" 2>/dev/null || true
     tmux select-window -t "$pane"
     tmux select-pane -Z -t "$pane"
+  fi
+  # A suspended nvim (Ctrl-Z) still answers on its socket, because the part
+  # that listens is a child process that keeps running, so the PR opens in an
+  # editor nobody can see. Bring it back when its shell is waiting at a prompt.
+  nvim_ui_pid="$(nvim --headless --server "$socket" --remote-expr 'luaeval("vim.uv.os_getppid()")' 2>/dev/null || true)"
+  if [[ "$nvim_ui_pid" =~ ^[0-9]+$ && "$(ps -o stat= -p "$nvim_ui_pid")" == T* ]]; then
+    shell_pid="$(ps -o ppid= -p "$nvim_ui_pid" | tr -d ' ')"
+    if [[ -n "$pane" && -n "${TMUX:-}" && "$(ps -o stat= -p "$shell_pid")" == *+* ]]; then
+      # Plain fg: the job is named after whatever started nvim (`pr`, `nvo`,
+      # ...), so it cannot be picked by name.
+      tmux send-keys -t "$pane" 'fg' Enter
+    else
+      echo "The review nvim is suspended: run fg in its shell to see PR #$number." >&2
+    fi
   fi
 elif [[ "$(pwd -P)/" == "$review_worktree/"* && -t 1 ]]; then
   # Already in a shell in the review worktree: this pane becomes the review.

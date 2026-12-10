@@ -6,8 +6,35 @@
 -- review diff that review.nvim has on its own (i, r, <Tab>, R, C, q ...).
 local M = {}
 
+-- Octo's approve action, kept by setup_octo_actions before it is replaced.
+local octo_approve_pr
+
+-- Progress messages take the place of the one before instead of stacking up
+-- when files are marked quickly. Warnings stay separate until they time out.
+-- Snacks' notifier (what vim.notify is here) replaces by `id`. The `replace`
+-- and on_close tracking below is for nvim-notify, which is no longer
+-- installed; it is harmless under Snacks.
+local PROGRESS_NOTIFICATION_ID = "review_keys_progress"
+local open_progress_notification
+
+local function notify_progress(send_notification, message, options)
+  local progress_options = vim.tbl_extend("keep", options or {}, { id = PROGRESS_NOTIFICATION_ID })
+  progress_options.replace = open_progress_notification
+  local this_notification
+  progress_options.on_close = function()
+    if open_progress_notification == this_notification then
+      open_progress_notification = nil
+    end
+  end
+  this_notification = send_notification(message, vim.log.levels.INFO, progress_options)
+  open_progress_notification = type(this_notification) == "table" and this_notification or nil
+end
+
 local function notify(message, level)
-  vim.notify(message, level or vim.log.levels.INFO, { title = "review" })
+  if level == nil or level == vim.log.levels.INFO then
+    return notify_progress(vim.notify, message, { title = "review" })
+  end
+  vim.notify(message, level, { title = "review" })
 end
 
 -- The Octo review in this tab, without loading Octo when it isn't in use.
@@ -39,19 +66,10 @@ local function visual_line_range()
   return first_line, last_line
 end
 
--- A reply to a review thread from the PR buffer posts straight away, and
--- GitHub answers that with "Validation Failed (HTTP 422)" while you have a
--- draft review on the PR, even an empty one left behind by closing a review
--- tab. Octo only finds out on :w, after the reply is written.
-local function is_reply_blocked_by_draft_review()
-  local octo_utils = require("octo.utils")
-  local buffer = octo_utils.get_current_buffer()
-  local is_thread_in_pr_buffer = buffer
-    and buffer:isPullRequest()
-    and not buffer:isReviewThread()
-    and not octo_utils.is_blank(buffer:get_thread_at_cursor())
-  if not is_thread_in_pr_buffer or not vim.g.octo_viewer then
-    return false
+-- The id of your own unsubmitted review on the buffer's PR, nil without one.
+local function draft_review_id(buffer)
+  if not vim.g.octo_viewer then
+    return nil
   end
   local draft_review_lookup = vim
     .system({
@@ -63,7 +81,27 @@ local function is_reply_blocked_by_draft_review()
       ('.[] | select(.state == "PENDING" and .user.login == "%s") | .id'):format(vim.g.octo_viewer),
     }, { text = true })
     :wait(5000)
-  return draft_review_lookup.code == 0 and vim.trim(draft_review_lookup.stdout or "") ~= ""
+  if draft_review_lookup.code ~= 0 then
+    return nil
+  end
+  return vim.trim(draft_review_lookup.stdout or ""):match("^%d+")
+end
+
+-- A reply to a review thread from the PR buffer posts straight away, and
+-- GitHub answers that with "Validation Failed (HTTP 422)" while you have a
+-- draft review on the PR, even an empty one left behind by closing a review
+-- tab. Octo only finds out on :w, after the reply is written.
+local function is_reply_blocked_by_draft_review()
+  local octo_utils = require("octo.utils")
+  local buffer = octo_utils.get_current_buffer()
+  local is_thread_in_pr_buffer = buffer
+    and buffer:isPullRequest()
+    and not buffer:isReviewThread()
+    and not octo_utils.is_blank(buffer:get_thread_at_cursor())
+  if not is_thread_in_pr_buffer then
+    return false
+  end
+  return draft_review_id(buffer) ~= nil
 end
 
 function M.add_comment(is_suggestion)
@@ -260,7 +298,19 @@ function M.toggle_reviewed()
   if not explorer then
     return notify("No review open in this tab", vim.log.levels.WARN)
   end
-  require("review.reviewed").toggle_current(explorer)
+  -- review.nvim notifies on its own; its messages replace each other too.
+  local original_notify = vim.notify
+  vim.notify = function(message, level, options)
+    if level == nil or level == vim.log.levels.INFO then
+      return notify_progress(original_notify, message, options)
+    end
+    return original_notify(message, level, options)
+  end
+  local succeeded, toggle_error = pcall(require("review.reviewed").toggle_current, explorer)
+  vim.notify = original_notify
+  if not succeeded then
+    error(toggle_error, 0)
+  end
 end
 
 function M.toggle_reviewed_or_move_to_middle()
@@ -441,6 +491,67 @@ local function current_pull_request_buffer()
   return buffer
 end
 
+-- Octo's own approve key adds a new review, which GitHub refuses ("user can
+-- only have one pending review per pull request") while a draft review is
+-- left on the PR. With a draft, approving submits that draft instead, or
+-- drops it first.
+function M.approve_pr()
+  local buffer = current_pull_request_buffer()
+  if not buffer then
+    return
+  end
+  local review_id = draft_review_id(buffer)
+  if not review_id then
+    return octo_approve_pr()
+  end
+
+  local review_path = ("repos/%s/pulls/%d/reviews/%s"):format(buffer.repo, buffer.number, review_id)
+  local comment_count_lookup = vim
+    .system({ "gh", "api", "--paginate", review_path .. "/comments", "--jq", ".[].id" }, { text = true })
+    :wait(5000)
+  local draft_comment_count = #vim.split(vim.trim(comment_count_lookup.stdout or ""), "\n", { trimempty = true })
+  local choice = vim.fn.confirm(
+    ("You have a draft review on #%d with %d comment(s)."):format(buffer.number, draft_comment_count),
+    "&Approve and post them\n&Discard them and approve\n&Cancel",
+    3
+  )
+  if choice ~= 1 and choice ~= 2 then
+    return
+  end
+
+  local function report_failure(step, command_result)
+    notify(("%s failed: %s"):format(step, vim.trim(command_result.stderr or "")), vim.log.levels.ERROR)
+  end
+  local function reload_pr_page()
+    if vim.api.nvim_buf_is_valid(buffer.bufnr) and not vim.bo[buffer.bufnr].modified then
+      require("octo").load_buffer({ bufnr = buffer.bufnr })
+    end
+  end
+
+  if choice == 1 then
+    local submit_command = { "gh", "api", "-X", "POST", review_path .. "/events", "-f", "event=APPROVE" }
+    vim.system(submit_command, { text = true }, function(submit_result)
+      vim.schedule(function()
+        if submit_result.code ~= 0 then
+          return report_failure("Approving", submit_result)
+        end
+        notify(("Approved #%d and posted %d comment(s)"):format(buffer.number, draft_comment_count))
+        reload_pr_page()
+      end)
+    end)
+    return
+  end
+
+  vim.system({ "gh", "api", "-X", "DELETE", review_path }, { text = true }, function(discard_result)
+    vim.schedule(function()
+      if discard_result.code ~= 0 then
+        return report_failure("Discarding the draft review", discard_result)
+      end
+      octo_approve_pr()
+    end)
+  end)
+end
+
 function M.merge_pr()
   local buffer = current_pull_request_buffer()
   if not buffer then
@@ -499,6 +610,8 @@ end
 function M.setup_octo_actions()
   local octo_actions = require("octo.mappings")
   octo_actions.toggle_viewed = M.octo_toggle_viewed
+  octo_approve_pr = octo_actions.approve_pr
+  octo_actions.approve_pr = M.approve_pr
   octo_actions.back_to_pr_list = M.back_to_pr_list
   octo_actions.refresh_files = M.refresh
   octo_actions.select_next_entry = function()

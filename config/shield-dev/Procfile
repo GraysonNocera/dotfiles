@@ -1,0 +1,5 @@
+ezca: lockf -k /tmp/shield-dev-build.lock dotnet build azpki/Server/azpki.Server.csproj && exec dotnet run --no-build --project azpki/Server -- --urls https://localhost:5001
+shield: lockf -k /tmp/shield-dev-build.lock dotnet build Shield/Server/Shield.Server.csproj && exec dotnet run --no-build --project Shield/Server -- --urls https://localhost:5008
+ezradius: lockf -k /tmp/shield-dev-build.lock dotnet build EZRadius/Server/EZRadius.Server.csproj && exec dotnet run --no-build --project EZRadius/Server -- --urls https://localhost:5003
+radiuscentral: lockf -k /tmp/shield-dev-build.lock dotnet build EZRadiusCentral/Server/EZRadiusCentral.Server.csproj && exec dotnet run --no-build --project EZRadiusCentral/Server -- --urls https://localhost:5005
+keytoscentral: lockf -k /tmp/shield-dev-build.lock dotnet build KeytosDeploymentCentral/Server/KeytosDeploymentCentral.Server.csproj && exec dotnet run --no-build --project KeytosDeploymentCentral/Server -- --urls https://localhost:5010
