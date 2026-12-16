@@ -227,3 +227,26 @@ pullshots() {
   local host=${1:-studio}
   rsync -av "$host:Downloads/claude-shots/" ~/Downloads/claude-shots/ && open ~/Downloads/claude-shots
 }
+
+# pushshot: on the laptop, send a screenshot to the Mac I ssh into and copy its path there, to paste into Claude.
+#   pushshot             take one now (drag a region, or space then click a window; Esc cancels)
+#   pushshot a.png b.png send existing images instead
+# Goes to studio's ~/Downloads/to-claude; set PUSHSHOT_HOST for another ssh host.
+pushshot() {
+  local host=${PUSHSHOT_HOST:-studio}
+  local -a images
+  if (( $# )); then
+    images=("$@")
+  else
+    local capture=${TMPDIR:-/tmp}/shot-$(date +%Y-%m-%d-%H%M%S).png
+    screencapture -i "$capture"
+    [[ -s $capture ]] || { echo "pushshot: no screenshot taken" >&2; return 1; }
+    images=("$capture")
+  fi
+  local remote_dir
+  remote_dir=$(ssh "$host" 'mkdir -p ~/Downloads/to-claude && cd ~/Downloads/to-claude && pwd') || return
+  scp -q "${images[@]}" "$host:$remote_dir/" || return
+  local -a remote_paths=("$remote_dir"/${^images:t})
+  print -rn -- "${(j: :)${(q-)remote_paths[@]}}" | pbcopy
+  print -l -- "${remote_paths[@]}"
+}
