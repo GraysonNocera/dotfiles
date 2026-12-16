@@ -20,3 +20,8 @@ date, a short lowercase-hyphenated topic (e.g. `2026-12-16-shield-ca-renew-toolt
 session, reuse that one folder and number new shots after the ones already there. When you are
 done, put the folder's absolute path on my clipboard with `echo <path> | clip` (a zsh function in
 my `.zshrc`, so call it through `zsh -ic`), and include the path in your final message.
+
+Screenshots I send you go the other way. When I'm on my laptop over SSH, I can't paste an image,
+so I send it with `pushshot` and it lands in `~/Downloads/to-claude/` (`shot-YYYY-MM-DD-HHMMSS.png`).
+If I mention a screenshot without pasting the image or its path, read the newest file there
+(`ls -t`). When I'm at this machine I paste images directly; use the pasted one.
