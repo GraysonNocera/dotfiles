@@ -35,7 +35,17 @@ if [[ "$(uname)" == "Darwin" ]]; then
 fi
 
 if [ -z "$SSH_AUTH_SOCK" ] || [ ! -S "$SSH_AUTH_SOCK" ]; then
-  export SSH_AUTH_SOCK=$(ls -t /tmp/ssh-*/agent.* 2>/dev/null | head -n1)
+  # tmux points every pane at ~/.ssh/ssh_auth_sock, which ~/.ssh/rc repoints at a forwarded
+  # agent on each SSH login and which dies when that login ends; fall back to launchd's agent.
+  if [[ "$(uname)" == "Darwin" ]]; then
+    # launchctl getenv SSH_AUTH_SOCK is empty here; the socket path is only in launchd's job info.
+    launchd_agent_socket=$(launchctl print "gui/$UID/com.openssh.ssh-agent" 2>/dev/null \
+      | awk '$1 == "path" && $3 ~ /Listeners$/ { print $3; exit }')
+    if [ -S "$launchd_agent_socket" ]; then
+      export SSH_AUTH_SOCK=$launchd_agent_socket
+    fi
+    unset launchd_agent_socket
+  fi
 fi
 
 autoload -Uz compinit && compinit
@@ -195,3 +205,18 @@ wt() {
 
 # shield-dev runs overmind on this socket, so overmind commands work from any folder.
 export OVERMIND_SOCKET=/tmp/shield-dev-overmind.sock
+
+# clip: copy stdin or files to the clipboard of the machine you ssh'd in from (OSC 52).
+#   echo /some/path | clip      clip notes.txt
+# Inside tmux it goes through tmux, so it also works from shells without a terminal (Claude's).
+clip() {
+  local text
+  text=$(cat "$@") || return
+  if [[ -n $TMUX ]]; then
+    local client
+    client=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2)
+    print -rn -- "$text" | tmux load-buffer -w -t "$client" -
+  else
+    printf '\e]52;c;%s\a' "$(print -rn -- "$text" | base64 | tr -d '\n')" > /dev/tty
+  fi
+}

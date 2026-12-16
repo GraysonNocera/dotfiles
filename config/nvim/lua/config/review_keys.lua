@@ -480,6 +480,44 @@ function M.pick_pr()
   vim.system({ "tmux", "display-popup", "-E", "-w", "90%", "-h", "80%", "-d", vim.fn.getcwd(), "pr-review" })
 end
 
+-- With use_local_fs the right side of a review diff is the file on disk, so
+-- Octo asks "Currently not in PR branch, would you like to checkout?" when a
+-- review starts on a PR other than the one checked out (after switching
+-- between PR pages that were already open). In the review worktree the answer
+-- is always yes, so check it out the way pr-review does and skip the question.
+-- Anywhere else Octo still asks: a working worktree's branch is not changed
+-- without a say.
+local function check_out_pull_request_for_review(pull_request)
+  if not is_review_worktree() then
+    return
+  end
+  local worktree = vim.fn.getcwd()
+  local uncommitted_changes = vim
+    .system({ "git", "-C", worktree, "status", "--porcelain", "--untracked-files=no" }, { text = true })
+    :wait(10000)
+  if uncommitted_changes.code ~= 0 or vim.trim(uncommitted_changes.stdout or "") ~= "" then
+    return notify(
+      "The review worktree has uncommitted changes, so the PR's branch was not checked out",
+      vim.log.levels.WARN
+    )
+  end
+  local review_branch = ("review/%d"):format(pull_request.number)
+  local checkout = vim
+    .system(
+      { "gh", "pr", "checkout", tostring(pull_request.number), "--branch", review_branch, "--force" },
+      { text = true, cwd = worktree }
+    )
+    :wait(120000)
+  if checkout.code ~= 0 then
+    return notify(
+      ("Checking out #%d failed: %s"):format(pull_request.number, vim.trim(checkout.stderr or "")),
+      vim.log.levels.WARN
+    )
+  end
+  require("config.reload").reload()
+  notify(("Checked out #%d on %s"):format(pull_request.number, review_branch))
+end
+
 -- Your own PRs --------------------------------------------------------------
 
 local function current_pull_request_buffer()
@@ -630,6 +668,17 @@ function M.setup_octo_actions()
   -- Octo closes the review tab after a submit and lands on the PR buffer as
   -- it was loaded before the review, so the approval isn't on it. Reload it
   -- whenever a review tab closes, unless it holds an unsaved comment.
+  local Review = require("octo.reviews").Review
+  local initiate_review = Review.initiate
+  Review.initiate = function(review, ...)
+    local octo_utils = require("octo.utils")
+    local uses_local_files = require("octo.config").values.use_local_fs
+    if uses_local_files and not octo_utils.in_pr_branch(review.pull_request) then
+      check_out_pull_request_for_review(review.pull_request)
+    end
+    return initiate_review(review, ...)
+  end
+
   local Layout = require("octo.reviews.layout").Layout
   local close_layout = Layout.close
   Layout.close = function(layout)

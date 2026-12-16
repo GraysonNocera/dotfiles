@@ -12,3 +12,11 @@ unrelated code alone, and reply with one line
 `addressed: <path>:<lines> — <what you did>`. If the comment is a question,
 answer it instead of editing. A Praise needs no change. Several can arrive at
 once; handle them in order.
+
+## Screenshots
+
+Save every screenshot you take for me to `~/Downloads/claude-shots/YYYY-MM-DD-<topic>/`: today's
+date, a short lowercase-hyphenated topic (e.g. `2026-12-16-shield-ca-renew-tooltip`). Within a
+session, reuse that one folder and number new shots after the ones already there. When you are
+done, put the folder's absolute path on my clipboard with `echo <path> | clip` (a zsh function in
+my `.zshrc`, so call it through `zsh -ic`), and include the path in your final message.
