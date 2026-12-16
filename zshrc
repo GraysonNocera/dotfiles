@@ -228,6 +228,14 @@ pullshots() {
   rsync -av "$host:Downloads/claude-shots/" ~/Downloads/claude-shots/ && open ~/Downloads/claude-shots
 }
 
+# pullclip: on the laptop, copy the latest tmux copy from the Mac I ssh into onto this clipboard.
+#   pullclip             from studio (pass another ssh host as the first argument)
+# Needed because Terminal.app ignores OSC 52, so clip and tmux copies never reach the laptop by themselves.
+pullclip() {
+  local host=${1:-studio}
+  ssh "$host" /opt/homebrew/bin/tmux save-buffer - | pbcopy
+}
+
 # pushshot: on the laptop, send a screenshot to the Mac I ssh into and copy its path there, to paste into Claude.
 #   pushshot             take one now (drag a region, or space then click a window; Esc cancels)
 #   pushshot a.png b.png send existing images instead
