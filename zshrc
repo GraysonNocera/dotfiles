@@ -219,7 +219,7 @@ clip() {
     client_line=$(tmux list-clients -F '#{client_activity} #{client_pid} #{client_name}' | sort -rn | head -1)
     client_pid=$(cut -d' ' -f2 <<< "$client_line")
     client=$(cut -d' ' -f3 <<< "$client_line")
-    if _clip_is_under_sshd "$client_pid"; then
+    if _tmux_client_is_over_ssh "$client_pid"; then
       print -rn -- "$text" | tmux load-buffer -w -t "$client" -
     else
       print -rn -- "$text" | pbcopy
@@ -233,13 +233,39 @@ clip() {
 
 # tmux's own SSH_CONNECTION is whatever the last attach left behind, so ask the client's process
 # tree instead: a client started from an ssh login has sshd among its ancestors.
-_clip_is_under_sshd() {
+_tmux_client_is_over_ssh() {
   local pid=$1
   while [[ -n $pid && $pid -gt 1 ]]; do
     [[ $(ps -o comm= -p "$pid") == *sshd* ]] && return 0
     pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
   done
   return 1
+}
+
+# notify: show a desktop notification on the machine I'm sitting at.
+#   notify "build done"         long-thing; notify "finished: $?"
+# Over ssh it is OSC 9, which Ghostty turns into a notification. Inside tmux it
+# is written straight to each ssh client's tty, because tmux drops OSC 9 and allow-passthrough
+# stays off (see tmux.conf).
+notify() {
+  local message=${*:-done}
+  local osc=$'\e]9;'"$message"$'\a'
+  if [[ -n $TMUX ]]; then
+    local client_line client_pid client_tty sent_over_ssh=false
+    for client_line in "${(@f)$(tmux list-clients -F '#{client_pid} #{client_tty}')}"; do
+      client_pid=${client_line%% *}
+      client_tty=${client_line#* }
+      if _tmux_client_is_over_ssh "$client_pid"; then
+        print -rn -- "$osc" > "$client_tty"
+        sent_over_ssh=true
+      fi
+    done
+    $sent_over_ssh && return
+  elif [[ -n $SSH_CONNECTION ]]; then
+    print -rn -- "$osc" > /dev/tty
+    return
+  fi
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv)' -e 'end run' "$message"
 }
 
 # pullshots: on the laptop, copy Claude's screenshots from the Mac I ssh into and open the folder.
