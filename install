@@ -20,6 +20,7 @@ LINKS=(
   "config/lazygit/config.yml:$HOME/.config/lazygit/config.yml"
   "config/hunk/config.toml:$HOME/.config/hunk/config.toml"
   "config/ghostty/config:$HOME/.config/ghostty/config"
+  "hammerspoon/init.lua:$HOME/.hammerspoon/init.lua"
   "bin/nvo:$HOME/.local/bin/nvo"
   # hunk passes +LINE only to an editor named nvim/vim/vi; zshrc points hunk here.
   "bin/nvo:$HOME/.local/share/nvo/nvim"
