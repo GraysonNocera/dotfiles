@@ -1,0 +1,16 @@
+# Ghostty, used on the laptop to ssh into studio. Reload with cmd+shift+, after editing.
+
+# Ghostty calls itself xterm-ghostty, which studio's terminfo and tmux.conf's
+# terminal-features line don't know; this name both already handle.
+term = xterm-256color
+
+# On by default; spelled out because it is why we switched: tmux copies, clip,
+# nvim "+y and Claude's /copy reach the laptop clipboard over ssh (OSC 52).
+clipboard-write = allow
+clipboard-read = ask
+
+# Matches tmux's Catppuccin Mocha status line and the old Terminal.app window.
+theme = Catppuccin Mocha
+font-family = JetBrainsMono Nerd Font
+window-width = 120
+window-height = 30
