@@ -206,19 +206,40 @@ wt() {
 # shield-dev runs overmind on this socket, so overmind commands work from any folder.
 export OVERMIND_SOCKET=/tmp/shield-dev-overmind.sock
 
-# clip: copy stdin or files to the clipboard of the machine you ssh'd in from (OSC 52).
+# clip: copy stdin or files to the clipboard of the machine I'm sitting at: over ssh, the one I
+# ssh'd in from (OSC 52); at this machine, its own (pbcopy, since Terminal.app ignores OSC 52).
 #   echo /some/path | clip      clip notes.txt
-# Inside tmux it goes through tmux, so it also works from shells without a terminal (Claude's).
+# Inside tmux it goes through the most recently used tmux client, so it also works from shells
+# without a terminal (Claude's); that client decides whether I'm over ssh.
 clip() {
   local text
   text=$(cat "$@") || return
   if [[ -n $TMUX ]]; then
-    local client
-    client=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2)
-    print -rn -- "$text" | tmux load-buffer -w -t "$client" -
-  else
+    local client_line client_pid client
+    client_line=$(tmux list-clients -F '#{client_activity} #{client_pid} #{client_name}' | sort -rn | head -1)
+    client_pid=$(cut -d' ' -f2 <<< "$client_line")
+    client=$(cut -d' ' -f3 <<< "$client_line")
+    if _clip_is_under_sshd "$client_pid"; then
+      print -rn -- "$text" | tmux load-buffer -w -t "$client" -
+    else
+      print -rn -- "$text" | pbcopy
+    fi
+  elif [[ -n $SSH_CONNECTION ]]; then
     printf '\e]52;c;%s\a' "$(print -rn -- "$text" | base64 | tr -d '\n')" > /dev/tty
+  else
+    print -rn -- "$text" | pbcopy
   fi
+}
+
+# tmux's own SSH_CONNECTION is whatever the last attach left behind, so ask the client's process
+# tree instead: a client started from an ssh login has sshd among its ancestors.
+_clip_is_under_sshd() {
+  local pid=$1
+  while [[ -n $pid && $pid -gt 1 ]]; do
+    [[ $(ps -o comm= -p "$pid") == *sshd* ]] && return 0
+    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+  done
+  return 1
 }
 
 # pullshots: on the laptop, copy Claude's screenshots from the Mac I ssh into and open the folder.
