@@ -222,8 +222,8 @@ clip() {
 }
 
 # pullshots: on the laptop, copy Claude's screenshots from the Mac I ssh into and open the folder.
-#   pullshots            from grayson-mac (the ssh host name; pass another as the first argument)
+#   pullshots            from studio (the ssh host in ~/.ssh/config; pass another as the first argument)
 pullshots() {
-  local host=${1:-grayson-mac}
+  local host=${1:-studio}
   rsync -av "$host:Downloads/claude-shots/" ~/Downloads/claude-shots/ && open ~/Downloads/claude-shots
 }
