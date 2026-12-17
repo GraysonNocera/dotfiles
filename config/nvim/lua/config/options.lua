@@ -10,6 +10,28 @@ opt.sidescrolloff = 5
 -- Enable 24-bit truecolor (needed for correct colors inside tmux).
 opt.termguicolors = true
 
+-- Yanks go to the Mac pasteboard (pbcopy) and, inside tmux, also to a tmux
+-- buffer with -w, which makes tmux send OSC 52 to the attached client. That is
+-- what gets a yank onto the laptop's clipboard when this Mac is reached over
+-- SSH: pbcopy alone only fills this Mac's pasteboard. Pastes still read
+-- pbpaste, because OSC 52 reads are unsupported or prompt in most terminals.
+local function copy_to_clipboards(lines)
+  local text = table.concat(lines, "\n")
+  vim.system({ "pbcopy" }, { stdin = text })
+  if vim.env.TMUX then
+    vim.system({ "tmux", "load-buffer", "-w", "-" }, { stdin = text })
+  end
+end
+local function paste_from_pasteboard()
+  local pasted = vim.system({ "pbpaste" }, { text = true }):wait().stdout or ""
+  return vim.split(pasted, "\n", { plain = true })
+end
+vim.g.clipboard = {
+  name = "pbcopy+tmux",
+  copy = { ["+"] = copy_to_clipboards, ["*"] = copy_to_clipboards },
+  paste = { ["+"] = paste_from_pasteboard, ["*"] = paste_from_pasteboard },
+}
+
 -- Pin LazyVim's "Root Dir" to the working directory. By default LazyVim
 -- re-detects a root per buffer (LSP workspace, then .git / root patterns), so
 -- in this multi-root repo (SSHManWeb .sln, .github/workflows, infrastructure/)

@@ -305,3 +305,8 @@ pushshot() {
   print -rn -- "${(j: :)${(q-)remote_paths[@]}}" | pbcopy
   print -l -- "${remote_paths[@]}"
 }
+# The following lines have been added by Docker Desktop to enable Docker CLI completions.
+fpath=(/Users/grayson/.docker/completions $fpath)
+autoload -Uz compinit
+(( ${+_comps[docker]} )) || compinit
+# End of Docker CLI completions
