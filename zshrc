@@ -286,12 +286,23 @@ pullclip() {
 # pushshot: on the laptop, send a screenshot to the Mac I ssh into and copy its path there, to paste into Claude.
 #   pushshot             take one now (drag a region, or space then click a window; Esc cancels)
 #   pushshot a.png b.png send existing images instead
+#   pushshot ~/Desktop/shots   send every image directly in that folder (mix folders and files freely)
 # Goes to studio's ~/Downloads/to-claude; set PUSHSHOT_HOST for another ssh host.
 pushshot() {
+  setopt localoptions extendedglob
   local host=${PUSHSHOT_HOST:-studio}
-  local -a images
+  local -a images folder_images
+  local argument
   if (( $# )); then
-    images=("$@")
+    for argument in "$@"; do
+      if [[ -d $argument ]]; then
+        folder_images=("$argument"/(#i)*.(png|jpg|jpeg|gif|heic|webp|tif|tiff|bmp)(N-.))
+        (( $#folder_images )) || { echo "pushshot: no images in $argument" >&2; return 1; }
+        images+=("${folder_images[@]}")
+      else
+        images+=("$argument")
+      fi
+    done
   else
     local capture=${TMPDIR:-/tmp}/shot-$(date +%Y-%m-%d-%H%M%S).png
     screencapture -i "$capture"

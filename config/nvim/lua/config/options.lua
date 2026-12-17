@@ -11,10 +11,12 @@ opt.sidescrolloff = 5
 opt.termguicolors = true
 
 -- Yanks go to the Mac pasteboard (pbcopy) and, inside tmux, also to a tmux
--- buffer with -w, which makes tmux send OSC 52 to the attached client. That is
+-- buffer with -w, which makes tmux send OSC 52 to the active client. That is
 -- what gets a yank onto the laptop's clipboard when this Mac is reached over
--- SSH: pbcopy alone only fills this Mac's pasteboard. Pastes still read
--- pbpaste, because OSC 52 reads are unsupported or prompt in most terminals.
+-- SSH: pbcopy alone only fills this Mac's pasteboard. (nvim's own OSC 52,
+-- forwarded by tmux from the pane, did not reach the laptop; load-buffer -w
+-- did.) Pastes still read pbpaste, because OSC 52 reads are unsupported or
+-- prompt in most terminals.
 local function copy_to_clipboards(lines)
   local text = table.concat(lines, "\n")
   vim.system({ "pbcopy" }, { stdin = text })
@@ -26,6 +28,10 @@ local function paste_from_pasteboard()
   local pasted = vim.system({ "pbpaste" }, { text = true }):wait().stdout or ""
   return vim.split(pasted, "\n", { plain = true })
 end
+-- LazyVim turns clipboard sync off whenever SSH_CONNECTION is set, and tmux
+-- copies that into every pane once a client attaches over SSH, so plain `y`
+-- never reached any clipboard. The provider above handles SSH itself.
+opt.clipboard = "unnamedplus"
 vim.g.clipboard = {
   name = "pbcopy+tmux",
   copy = { ["+"] = copy_to_clipboards, ["*"] = copy_to_clipboards },
